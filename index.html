@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a2e">
+<title>Vocabulaire · cartes</title>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@700&family=Nunito:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a1a2e;--rule:#2a2d4d;--ink:#eceaf7;--muted:#9a98b8;--accent:#b9a2ff;--card:#222240;--ok:#5fd6a0;--bad:#ff7b93;--mid:#f2c572}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);background:var(--bg) repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);font:16px/1.5 Nunito,system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+body::before{content:"";position:fixed;top:0;bottom:0;left:44px;width:2px;background:#e0607a;opacity:.85}
+main{max-width:640px;margin:0 auto 0 68px;padding:20px 16px 60px 0}
+h1,h2{font-family:Kalam,"Comic Sans MS",cursive;color:var(--accent);line-height:1.2;margin:0 0 8px}
+h1{font-size:2.2rem}
+p{margin:6px 0}
+small,.muted{color:var(--muted)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.deck{display:block;width:100%;text-align:left;background:var(--card);border:2px solid var(--accent);border-radius:12px;padding:10px 14px;margin:10px 0}
+.deck b{font-family:Kalam,cursive;font-size:1.5rem;color:var(--accent);margin-right:10px}
+.deck small{display:block}
+.btn{background:var(--accent);color:#1a1a2e;font-weight:700;border:0;border-radius:10px;padding:10px 18px;margin:8px 8px 0 0}
+.btn.alt{background:var(--card);color:var(--ink);border:1px solid var(--muted)}
+.link{background:none;border:0;color:var(--accent);padding:0;font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px}
+.card{background:var(--card);border:2px solid var(--accent);border-radius:16px;padding:28px 18px;min-height:46vh;display:flex;flex-direction:column;justify-content:center;text-align:center}
+.q{font-family:Kalam,cursive;font-size:clamp(1.8rem,7vw,2.6rem);line-height:1.25}
+.card hr{width:60%;border:0;border-top:2px dashed var(--rule);margin:18px auto}
+.ans{font-size:1.5rem;font-weight:700}
+.ex{font-style:italic;margin-top:12px}
+.spk{background:none;border:0;font-size:1.2rem;padding:0 4px}
+.rate{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.rate button{background:var(--card);border:2px solid var(--muted);border-radius:10px;padding:8px 2px;font-weight:700;line-height:1.25}
+.rate small{display:block;font-weight:400}
+.rate button[data-q="1"]{border-color:var(--bad)}.rate button[data-q="2"]{border-color:var(--mid)}.rate button[data-q="3"]{border-color:var(--ok)}.rate button[data-q="4"]{border-color:var(--accent)}
+.set label{display:block;margin:6px 0}
+select,input[type=number]{background:var(--bg);border:1px solid var(--muted);border-radius:6px;padding:4px 8px}
+input[type=number]{width:5em}
+@media(max-width:600px){body::before{left:12px}main{margin-left:28px;padding-right:12px}}
+</style>
+</head>
+<body>
+<main id="app">Chargement…</main>
+<script>
+// ---- RÉGLAGES : remplace chaque "source" par le lien CSV publié de ton onglet Google Sheets ----
+const DECKS = [
+  { id: "A1", source: "A1.csv" },
+  { id: "A2", source: "A2.csv" },
+  { id: "B1", source: "B1.csv" },
+  { id: "B2", source: "B2.csv" }
+];
+// Pour ajouter un niveau : ajoute une ligne ici (par exemple { id: "C1", source: "C1.csv" }).
+
+const STEPS = [1, 10], AHEAD = 20 * 6e4, KEY = "flashcards-v1";
+const $ = document.getElementById("app");
+let store = load(), decks = {}, ses = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function load() {
+  let o; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  o = o || {};
+  return { cards: o.cards || {}, daily: o.daily || { day: -1, n: {} }, set: Object.assign({ dir: "fr-en", perDay: 10 }, o.set) };
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
+const today = () => { const d = new Date(); return Math.floor((d - d.getTimezoneOffset() * 6e4) / 864e5); };
+const k = (id, c) => id + "|" + c.fr;
+function newLeft(id) {
+  const t = today();
+  if (store.daily.day !== t) store.daily = { day: t, n: {} };
+  return Math.max(0, store.set.perDay - (store.daily.n[id] || 0));
+}
+
+// ---- Chargement des listes (CSV) ----
+function csv(t) {
+  t = t.replace(/^\uFEFF/, "");
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+function toCards(t) {
+  const r = csv(t).filter(r => r[0] && r[0].trim() && r[1] && r[1].trim());
+  if (r.length && /^(french|fran[cç]ais)$/i.test(r[0][0].trim())) r.shift();
+  return r.map(r => ({ fr: r[0].trim(), en: r[1].trim(), ex: (r[2] || "").trim(), ext: (r[3] || "").trim() }));
+}
+async function loadDeck(d) {
+  const ck = "flashcards-deck-" + d.id;
+  try {
+    const res = await fetch(d.source, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const text = await res.text();
+    if (text.trim().startsWith("<")) throw new Error("html");
+    const cards = toCards(text);
+    if (!cards.length) throw new Error("vide");
+    try { localStorage.setItem(ck, JSON.stringify(cards)); } catch (e) {}
+    decks[d.id] = { cards, status: "ok" };
+  } catch (e) {
+    let c = null; try { c = JSON.parse(localStorage.getItem(ck)); } catch (e2) {}
+    decks[d.id] = c ? { cards: c, status: "cached" } : { cards: [], status: "error" };
+  }
+}
+function loadAll() { decks = {}; render(); DECKS.forEach(d => loadDeck(d).then(() => { if (!ses) render(); })); }
+
+// ---- Répétition espacée (inspirée d’Anki / SM-2) ----
+function sched(x, q) {
+  const now = Date.now(), t = today();
+  const n = x ? { ...x } : { st: 0, ease: 2.5, ivl: 0, step: 0, lapses: 0 };
+  if (n.st < 2) {
+    n.st = 1;
+    if (q === 1) n.step = 0; else if (q === 3) n.step++; else if (q === 4) n.step = STEPS.length;
+    if (n.step >= STEPS.length) { n.st = 2; n.ivl = n.relearn ? Math.max(1, n.ivl) : (q === 4 ? 4 : 1); n.relearn = false; n.dueDay = t + n.ivl; }
+    else n.dueMs = now + STEPS[n.step] * 6e4 * (q === 2 ? 1.5 : 1);
+  } else if (q === 1) {
+    n.st = 1; n.step = 0; n.relearn = true; n.lapses++;
+    n.ease = Math.max(1.3, n.ease - .2); n.ivl = Math.max(1, Math.round(n.ivl * .3)); n.dueMs = now + STEPS[0] * 6e4;
+  } else {
+    let i = n.ivl;
+    if (q === 2) { n.ease = Math.max(1.3, n.ease - .15); i = Math.max(i + 1, Math.round(i * 1.2)); }
+    else if (q === 3) i = Math.max(i + 1, Math.round(i * n.ease));
+    else { n.ease += .15; i = Math.max(i + 2, Math.round(i * n.ease * 1.3)); }
+    n.ivl = i; n.dueDay = t + i;
+  }
+  return n;
+}
+function lab(n) {
+  if (n.st === 1) return Math.max(1, Math.round((n.dueMs - Date.now()) / 6e4)) + " min";
+  const d = n.ivl;
+  return d < 30 ? d + " j" : d < 365 ? (d / 30).toFixed(1).replace(/\.0$/, "") + " mois" : (d / 365).toFixed(1) + " ans";
+}
+function stats(id) {
+  const t = today(), now = Date.now(), s = { total: 0, nw: 0, lrn: 0, due: 0 };
+  decks[id].cards.forEach(c => {
+    s.total++; const x = store.cards[k(id, c)];
+    if (!x) s.nw++; else if (x.st === 1) { if (x.dueMs <= now + AHEAD) s.lrn++; } else if (x.dueDay <= t) s.due++;
+  });
+  s.nw = Math.min(s.nw, newLeft(id));
+  return s;
+}
+function pick(id, last) {
+  const t = today(), now = Date.now(), L = [], R = [], N = [];
+  decks[id].cards.forEach(c => {
+    const x = store.cards[k(id, c)];
+    if (!x) N.push(c); else if (x.st === 1) L.push(c); else if (x.dueDay <= t) R.push(c);
+  });
+  const due = c => store.cards[k(id, c)].dueMs;
+  L.sort((a, b) => due(a) - due(b));
+  if (L.length && due(L[0]) <= now) return L[0];
+  const R2 = R.filter(c => c !== last), pool = R2.length ? R2 : R;
+  if (pool.length) return pool[Math.random() * pool.length | 0];
+  if (N.length && newLeft(id) > 0) return N[0];
+  if (L.length && due(L[0]) <= now + AHEAD) return L[0];
+  return null;
+}
+function next(id, last) {
+  const c = pick(id, last), d = store.set.dir;
+  ses = { id, card: c, flip: false, rev: d === "en-fr" || (d === "mix" && Math.random() < .5) };
+  render();
+}
+function rate(q) {
+  const id = ses.id, key = k(id, ses.card), x = store.cards[key];
+  if (!x) { newLeft(id); store.daily.n[id] = (store.daily.n[id] || 0) + 1; }
+  store.cards[key] = sched(x, q); save(); next(id, ses.card);
+}
+function speak(t) {
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+// ---- Affichage ----
+function render() { $.innerHTML = ses ? study() : home(); }
+function home() {
+  const rows = DECKS.map(d => {
+    const D = decks[d.id];
+    if (!D) return `<div class="deck"><b>${esc(d.id)}</b><small>Chargement…</small></div>`;
+    if (D.status === "error") return `<div class="deck"><b>${esc(d.id)}</b><small>Liste introuvable. Vérifie le lien ou le fichier dans le code, puis recharge.</small></div>`;
+    const s = stats(d.id);
+    return `<button class="deck" data-a="open" data-id="${esc(d.id)}"><b>${esc(d.id)}</b>${s.nw + s.lrn + s.due} à faire
+      <small>${s.nw} nouvelles · ${s.lrn} en apprentissage · ${s.due} à revoir · ${s.total} mots${D.status === "cached" ? " · copie hors ligne" : ""}</small></button>`;
+  }).join("");
+  const S = store.set;
+  return `<h1>Vocabulaire</h1><p class="muted">Choisis une liste et révise les cartes du jour.</p>${rows}
+  <h2>Réglages</h2><div class="set">
+    <label>Sens des cartes <select data-set="dir">
+      <option value="fr-en"${S.dir === "fr-en" ? " selected" : ""}>français → anglais</option>
+      <option value="en-fr"${S.dir === "en-fr" ? " selected" : ""}>anglais → français</option>
+      <option value="mix"${S.dir === "mix" ? " selected" : ""}>mélangé</option></select></label>
+    <label>Nouvelles cartes par jour <input type="number" min="0" max="200" value="${S.perDay}" data-set="perDay"></label></div>
+  <h2>Sauvegarde</h2><p class="muted">Ta progression est enregistrée dans ce navigateur. Exporte-la pour la garder ou la passer sur un autre appareil.</p>
+  <button class="btn alt" data-a="export">Exporter</button><button class="btn alt" data-a="import">Importer</button>
+  <button class="btn alt" data-a="reload">Recharger les listes</button><button class="btn alt" data-a="reset">Tout effacer</button>
+  <input type="file" id="imp" accept=".json,application/json" hidden>`;
+}
+function study() {
+  const { id, card: c, flip, rev } = ses, s = stats(id);
+  const top = `<div class="top"><button class="link" data-a="home">← Listes</button><span><b>${esc(id)}</b> <small>${s.nw} nouvelles · ${s.lrn} en cours · ${s.due} à revoir</small></span></div>`;
+  if (!c) {
+    const more = decks[id].cards.some(x => !store.cards[k(id, x)]);
+    return top + `<h2>Terminé pour aujourd’hui !</h2><p>Reviens plus tard pour les cartes en cours d’apprentissage.</p>` +
+      (more ? `<button class="btn" data-a="more">Encore 10 nouvelles cartes</button>` : "") + `<button class="btn alt" data-a="home">Retour aux listes</button>`;
+  }
+  const fr = `${esc(c.fr)}<button class="spk" data-a="speak" data-t="${esc(c.fr)}" aria-label="Écouter la prononciation">🔊</button>`;
+  const front = rev ? esc(c.en) : fr, back = rev ? fr : esc(c.en);
+  let h = top + `<div class="card"${flip ? "" : ' data-a="flip"'}><div class="q">${front}</div>`;
+  if (flip) h += `<hr><div class="ans">${back}</div>${c.ex ? `<p class="ex">${esc(c.ex)}</p>` : ""}${c.ext ? `<p class="muted">${esc(c.ext)}</p>` : ""}`;
+  h += `</div>`;
+  if (!flip) return h + `<div class="rate" style="grid-template-columns:1fr"><button data-a="flip">Montrer la réponse</button></div>`;
+  const x = store.cards[k(id, c)], names = ["À revoir", "Difficile", "Bien", "Facile"];
+  return h + `<div class="rate">${names.map((n, i) => `<button data-a="rate" data-q="${i + 1}">${n}<small>${lab(sched(x, i + 1))}</small></button>`).join("")}</div>`;
+}
+
+// ---- Actions ----
+$.addEventListener("click", e => {
+  const el = e.target.closest("[data-a]"); if (!el) return;
+  const a = el.dataset.a;
+  if (a === "open") next(el.dataset.id);
+  else if (a === "home") { ses = null; render(); }
+  else if (a === "flip" && ses && !ses.flip) { ses.flip = true; render(); }
+  else if (a === "rate") rate(+el.dataset.q);
+  else if (a === "speak") speak(el.dataset.t);
+  else if (a === "more") { store.daily.n[ses.id] = (store.daily.n[ses.id] || 0) - 10; save(); next(ses.id); }
+  else if (a === "reload") loadAll();
+  else if (a === "import") document.getElementById("imp").click();
+  else if (a === "export") {
+    const l = document.createElement("a");
+    l.href = URL.createObjectURL(new Blob([JSON.stringify(store)], { type: "application/json" }));
+    l.download = "cartes-progression.json"; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 1500);
+  } else if (a === "reset" && confirm("Effacer toute ta progression ? Cette action est définitive.")) {
+    store = { cards: {}, daily: { day: -1, n: {} }, set: store.set }; save(); render();
+  }
+});
+$.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.set) { store.set[t.dataset.set] = t.type === "number" ? Math.max(0, +t.value || 0) : t.value; save(); render(); }
+  else if (t.id === "imp" && t.files[0]) {
+    t.files[0].text().then(txt => {
+      const o = JSON.parse(txt); if (!o.cards) throw 0;
+      if (confirm("Remplacer ta progression actuelle par ce fichier ?")) { localStorage.setItem(KEY, JSON.stringify(o)); store = load(); render(); }
+    }).catch(() => alert("Ce fichier n’est pas une sauvegarde valide."));
+  }
+});
+addEventListener("keydown", e => {
+  if (!ses || !ses.card || e.target.matches("input,select")) return;
+  if (!ses.flip && (e.key === " " || e.key === "Enter")) { e.preventDefault(); ses.flip = true; render(); }
+  else if (ses.flip && e.key === " ") { e.preventDefault(); rate(3); }
+  else if (ses.flip && /^[1-4]$/.test(e.key)) rate(+e.key);
+  else if (e.key === "Escape") { ses = null; render(); }
+});
+loadAll();
+</script>
+</body>
+</html>
